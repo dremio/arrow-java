@@ -283,8 +283,8 @@ public final class ArrowFlightJdbcFlightStreamResultSet
   }
 
   /**
-   * Returns the codec reported for each endpoint in FlightInfo order. Read this after consuming
-   * the result. An empty entry indicates that no selection was received for that endpoint.
+   * Returns the codec reported for each endpoint in FlightInfo order. Read this after consuming the
+   * result. An empty entry indicates that no selection was received for that endpoint.
    */
   public List<Optional<String>> getSelectedIpcCompression() {
     return resultStreams.stream()

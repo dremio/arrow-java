@@ -16,9 +16,8 @@
  */
 package org.apache.arrow.flight;
 
-import io.grpc.Metadata;
-
 import com.google.common.util.concurrent.SettableFuture;
+import io.grpc.Metadata;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -63,10 +62,14 @@ public class FlightStream implements AutoCloseable {
     this.responseHeaders = responseHeaders;
   }
 
-  /** Returns the DoGet codec selected by the peer, if it sent a selection in its initial headers. */
+  /**
+   * Returns the DoGet codec selected by the peer, if it sent a selection in its initial headers.
+   */
   public Optional<String> getSelectedIpcCompression() {
     final Metadata headers = responseHeaders == null ? null : responseHeaders.get();
-    return headers == null ? Optional.empty() : Optional.ofNullable(headers.get(IPC_COMPRESSION_SELECTION));
+    return headers == null
+        ? Optional.empty()
+        : Optional.ofNullable(headers.get(IPC_COMPRESSION_SELECTION));
   }
 
   // Use AutoCloseable sentinel objects to simplify logic in #close

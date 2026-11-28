@@ -28,8 +28,8 @@ import io.grpc.netty.NettyChannelBuilder;
 import io.grpc.stub.AbstractStub;
 import io.grpc.stub.ClientCallStreamObserver;
 import io.grpc.stub.ClientCalls;
-import io.grpc.stub.MetadataUtils;
 import io.grpc.stub.ClientResponseObserver;
+import io.grpc.stub.MetadataUtils;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.io.InputStream;
@@ -345,7 +345,8 @@ public class FlightClient implements AutoCloseable {
         new CallOptions.GrpcCallOption() {
           @Override
           public <T extends AbstractStub<T>> T wrapStub(T stub) {
-            return stub.withInterceptors(MetadataUtils.newCaptureMetadataInterceptor(headers, trailers));
+            return stub.withInterceptors(
+                MetadataUtils.newCaptureMetadataInterceptor(headers, trailers));
           }
         };
     final ClientCall<Flight.Ticket, ArrowMessage> call =
