@@ -21,23 +21,28 @@ import io.grpc.ClientCall;
 import io.grpc.ClientInterceptor;
 import io.grpc.ClientInterceptors;
 import io.grpc.ManagedChannel;
+import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.StatusRuntimeException;
 import io.grpc.netty.NettyChannelBuilder;
+import io.grpc.stub.AbstractStub;
 import io.grpc.stub.ClientCallStreamObserver;
 import io.grpc.stub.ClientCalls;
 import io.grpc.stub.ClientResponseObserver;
+import io.grpc.stub.MetadataUtils;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.apache.arrow.flight.FlightProducer.StreamListener;
 import org.apache.arrow.flight.auth.BasicClientAuthHandler;
@@ -333,7 +338,19 @@ public class FlightClient implements AutoCloseable {
    * @param options RPC-layer hints for this call.
    */
   public FlightStream getStream(Ticket ticket, CallOption... options) {
-    final ClientCall<Flight.Ticket, ArrowMessage> call = asyncStubNewCall(doGetDescriptor, options);
+    final AtomicReference<Metadata> headers = new AtomicReference<>();
+    final AtomicReference<Metadata> trailers = new AtomicReference<>();
+    final CallOption[] streamOptions = Arrays.copyOf(options, options.length + 1);
+    streamOptions[options.length] =
+        new CallOptions.GrpcCallOption() {
+          @Override
+          public <T extends AbstractStub<T>> T wrapStub(T stub) {
+            return stub.withInterceptors(
+                MetadataUtils.newCaptureMetadataInterceptor(headers, trailers));
+          }
+        };
+    final ClientCall<Flight.Ticket, ArrowMessage> call =
+        asyncStubNewCall(doGetDescriptor, streamOptions);
     FlightStream stream =
         new FlightStream(
             allocator,
@@ -341,6 +358,7 @@ public class FlightClient implements AutoCloseable {
             (String message, Throwable cause) -> call.cancel(message, cause),
             (count) -> call.request(count));
 
+    stream.setResponseHeaders(headers);
     final StreamObserver<ArrowMessage> delegate = stream.asObserver();
     ClientResponseObserver<Flight.Ticket, ArrowMessage> clientResponseObserver =
         new ClientResponseObserver<Flight.Ticket, ArrowMessage>() {

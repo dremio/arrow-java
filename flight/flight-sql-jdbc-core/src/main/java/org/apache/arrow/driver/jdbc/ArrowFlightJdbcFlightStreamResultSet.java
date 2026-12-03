@@ -23,6 +23,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Optional;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +55,7 @@ public final class ArrowFlightJdbcFlightStreamResultSet
   private final FlightInfo flightInfo;
   private CloseableEndpointStreamPair currentEndpointData;
   private FlightEndpointDataQueue flightEndpointDataQueue;
+  private List<CloseableEndpointStreamPair> resultStreams = List.of();
   private volatile boolean cancelled;
 
   private VectorSchemaRootTransformer transformer;
@@ -149,8 +151,8 @@ public final class ArrowFlightJdbcFlightStreamResultSet
 
   private void populateData() throws SQLException {
     loadNewQueue();
-    enqueueEndpointData(
-        flightEndpointDataQueue, connection.getClientHandler().getStreams(flightInfo));
+    resultStreams = connection.getClientHandler().getStreams(flightInfo);
+    enqueueEndpointData(flightEndpointDataQueue, resultStreams);
     loadNewFlightStream();
 
     // Ownership of the root will be passed onto the cursor.
@@ -278,6 +280,16 @@ public final class ArrowFlightJdbcFlightStreamResultSet
     } finally {
       super.close();
     }
+  }
+
+  /**
+   * Returns the codec reported for each endpoint in FlightInfo order. Read this after consuming the
+   * result. An empty entry indicates that no selection was received for that endpoint.
+   */
+  public List<Optional<String>> getSelectedIpcCompression() {
+    return resultStreams.stream()
+        .map(endpoint -> endpoint.getStream().getSelectedIpcCompression())
+        .toList();
   }
 
   private CloseableEndpointStreamPair getNextEndpointStream(final boolean canTimeout)

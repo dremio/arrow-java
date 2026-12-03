@@ -17,6 +17,7 @@
 package org.apache.arrow.flight;
 
 import com.google.common.util.concurrent.SettableFuture;
+import io.grpc.Metadata;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -25,10 +26,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.arrow.flight.ArrowMessage.HeaderType;
 import org.apache.arrow.flight.grpc.StatusUtils;
 import org.apache.arrow.memory.ArrowBuf;
@@ -38,6 +41,7 @@ import org.apache.arrow.util.VisibleForTesting;
 import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.VectorLoader;
 import org.apache.arrow.vector.VectorSchemaRoot;
+import org.apache.arrow.vector.compression.CompressionUtil;
 import org.apache.arrow.vector.dictionary.Dictionary;
 import org.apache.arrow.vector.dictionary.DictionaryProvider;
 import org.apache.arrow.vector.ipc.message.ArrowDictionaryBatch;
@@ -50,6 +54,24 @@ import org.apache.arrow.vector.validate.MetadataV4UnionChecker;
 
 /** An adaptor between protobuf streams and flight data streams. */
 public class FlightStream implements AutoCloseable {
+  private static final Metadata.Key<String> IPC_COMPRESSION_SELECTION =
+      Metadata.Key.of("arrow-ipc-compression", Metadata.ASCII_STRING_MARSHALLER);
+  private AtomicReference<Metadata> responseHeaders;
+
+  void setResponseHeaders(AtomicReference<Metadata> responseHeaders) {
+    this.responseHeaders = responseHeaders;
+  }
+
+  /**
+   * Returns the DoGet codec selected by the peer, if it sent a selection in its initial headers.
+   */
+  public Optional<String> getSelectedIpcCompression() {
+    final Metadata headers = responseHeaders == null ? null : responseHeaders.get();
+    return headers == null
+        ? Optional.empty()
+        : Optional.ofNullable(headers.get(IPC_COMPRESSION_SELECTION));
+  }
+
   // Use AutoCloseable sentinel objects to simplify logic in #close
   private final AutoCloseable DONE =
       new AutoCloseable() {
@@ -86,6 +108,7 @@ public class FlightStream implements AutoCloseable {
   private volatile Throwable ex;
   private volatile ArrowBuf applicationMetadata = null;
   @VisibleForTesting volatile MetadataVersion metadataVersion = null;
+  @VisibleForTesting volatile CompressionUtil.CodecType compressionType = null;
 
   /**
    * Constructs a new instance.
@@ -272,6 +295,9 @@ public class FlightStream implements AutoCloseable {
             // Ensure we have the root
             root.get().clear();
             try (ArrowRecordBatch arb = msg.asRecordBatch()) {
+              compressionType =
+                  CompressionUtil.CodecType.fromCompressionType(
+                      arb.getBodyCompression().getCodec());
               loader.load(arb);
             }
             updateMetadata(msg);
