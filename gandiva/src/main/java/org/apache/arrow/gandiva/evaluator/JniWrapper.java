@@ -45,6 +45,10 @@ public class JniWrapper {
       byte[] schemaBuf, byte[] exprListBuf, int selectionVectorType, long configId)
       throws GandivaException;
 
+  native long buildProjectorUncached(
+      byte[] schemaBuf, byte[] exprListBuf, int selectionVectorType, long configId)
+      throws GandivaException;
+
   /**
    * Evaluate the expressions represented by the moduleId on a record batch and store the output in
    * ValueVectors. Throws an exception in case of errors
@@ -96,6 +100,9 @@ public class JniWrapper {
       throws GandivaException;
 
   native long buildFilter(byte[] schemaBuf, byte[] conditionBuf, long configId)
+      throws GandivaException;
+
+  native long buildFilterUncached(byte[] schemaBuf, byte[] conditionBuf, long configId)
       throws GandivaException;
 
   /**

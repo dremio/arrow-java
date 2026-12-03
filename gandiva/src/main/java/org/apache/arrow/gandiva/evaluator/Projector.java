@@ -86,8 +86,7 @@ public class Projector {
   public static Projector make(
       Schema schema, List<ExpressionTree> exprs, ConfigurationBuilder.ConfigOptions configOptions)
       throws GandivaException {
-    return make(
-        schema, exprs, SelectionVectorType.SV_NONE, JniLoader.getConfiguration(configOptions));
+    return make(schema, exprs, SelectionVectorType.SV_NONE, configOptions);
   }
 
   /**
@@ -147,7 +146,13 @@ public class Projector {
       SelectionVectorType selectionVectorType,
       ConfigurationBuilder.ConfigOptions configOptions)
       throws GandivaException {
-    return make(schema, exprs, selectionVectorType, JniLoader.getConfiguration(configOptions));
+    return makeInternal(
+        schema,
+        exprs,
+        selectionVectorType,
+        JniLoader.getConfiguration(configOptions),
+        false,
+        configOptions.isCacheEnabled());
   }
 
   /**
@@ -195,7 +200,7 @@ public class Projector {
       SelectionVectorType selectionVectorType,
       long configurationId)
       throws GandivaException {
-    return makeInternal(schema, exprs, selectionVectorType, configurationId, false);
+    return makeInternal(schema, exprs, selectionVectorType, configurationId, false, true);
   }
 
   /** Constructs an evaluator from cached object code, without compiling on a miss. */
@@ -214,7 +219,7 @@ public class Projector {
       throws GandivaException {
     return Optional.ofNullable(
         makeInternal(
-            schema, exprs, selectionVectorType, JniLoader.getConfiguration(options), true));
+            schema, exprs, selectionVectorType, JniLoader.getConfiguration(options), true, true));
   }
 
   private static Projector makeInternal(
@@ -222,7 +227,8 @@ public class Projector {
       List<ExpressionTree> exprs,
       SelectionVectorType selectionVectorType,
       long configurationId,
-      boolean cacheOnly)
+      boolean cacheOnly,
+      boolean cacheEnabled)
       throws GandivaException {
     // serialize the schema and the list of expressions as a protobuf
     GandivaTypes.ExpressionList.Builder builder = GandivaTypes.ExpressionList.newBuilder();
@@ -242,12 +248,20 @@ public class Projector {
     // fixed in Gandiva itself -- see "GH-601: Fix TOCTOU race in Gandiva's LLVM object cache read"
     // in the arrow C++ tree. Concurrent buildProjector() calls are safe against a Gandiva that
     // contains that fix; do not re-add a lock here without first checking the native side.
-    long moduleId =
-        cacheOnly
-            ? wrapper.buildProjectorFromCache(
-                schemaBytes, exprBytes, selectionVectorType.getNumber(), configurationId)
-            : wrapper.buildProjector(
-                schemaBytes, exprBytes, selectionVectorType.getNumber(), configurationId);
+    long moduleId;
+    if (cacheOnly) {
+      moduleId =
+          wrapper.buildProjectorFromCache(
+              schemaBytes, exprBytes, selectionVectorType.getNumber(), configurationId);
+    } else if (cacheEnabled) {
+      moduleId =
+          wrapper.buildProjector(
+              schemaBytes, exprBytes, selectionVectorType.getNumber(), configurationId);
+    } else {
+      moduleId =
+          wrapper.buildProjectorUncached(
+              schemaBytes, exprBytes, selectionVectorType.getNumber(), configurationId);
+    }
     if (cacheOnly && moduleId == 0) {
       return null;
     }

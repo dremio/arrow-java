@@ -39,8 +39,8 @@ class JniLoader {
   private static final int RTLD_LAZY = 0x00001;
 
   private static volatile JniLoader INSTANCE;
-  private static volatile long defaultConfiguration = 0L;
-  private static final ConcurrentMap<ConfigurationBuilder.ConfigOptions, Long> configurationMap =
+  private static final ConfigurationKey DEFAULT_CONFIGURATION = new ConfigurationKey(true, true);
+  private static final ConcurrentMap<ConfigurationKey, Long> configurationMap =
       new ConcurrentHashMap<>();
 
   private final JniWrapper wrapper;
@@ -135,20 +135,27 @@ class JniLoader {
 
   static long getConfiguration(ConfigurationBuilder.ConfigOptions configOptions)
       throws GandivaException {
-    if (!configurationMap.containsKey(configOptions)) {
-      synchronized (ConfigurationBuilder.class) {
-        if (!configurationMap.containsKey(configOptions)) {
-          JniLoader.getInstance(); // setup
-          long configInstance = new ConfigurationBuilder().buildConfigInstance(configOptions);
-          configurationMap.put(configOptions, configInstance);
-          if (ConfigurationBuilder.ConfigOptions.getDefault().equals(configOptions)) {
-            defaultConfiguration = configInstance;
-          }
-          return configInstance;
-        }
-      }
+    return getConfiguration(new ConfigurationKey(configOptions));
+  }
+
+  private static long getConfiguration(ConfigurationKey key) throws GandivaException {
+    Long configInstance = configurationMap.get(key);
+    if (configInstance != null) {
+      return configInstance;
     }
-    return configurationMap.get(configOptions);
+    synchronized (ConfigurationBuilder.class) {
+      configInstance = configurationMap.get(key);
+      if (configInstance == null) {
+        JniLoader.getInstance(); // setup
+        ConfigurationBuilder.ConfigOptions compilerOptions =
+            new ConfigurationBuilder.ConfigOptions()
+                .withOptimize(key.optimize)
+                .withTargetCPU(key.targetCPU);
+        configInstance = new ConfigurationBuilder().buildConfigInstance(compilerOptions);
+        configurationMap.put(key, configInstance);
+      }
+      return configInstance;
+    }
   }
 
   /**
@@ -158,33 +165,45 @@ class JniLoader {
    * @throws GandivaException if unable to get native builder instance.
    */
   static long getDefaultConfiguration() throws GandivaException {
-    if (defaultConfiguration == 0L) {
-      synchronized (ConfigurationBuilder.class) {
-        if (defaultConfiguration == 0L) {
-          JniLoader.getInstance(); // setup
-          ConfigurationBuilder.ConfigOptions defaultConfigOptions =
-              ConfigurationBuilder.ConfigOptions.getDefault();
-          defaultConfiguration =
-              new ConfigurationBuilder().buildConfigInstance(defaultConfigOptions);
-          configurationMap.put(defaultConfigOptions, defaultConfiguration);
-        }
-      }
-    }
-    return defaultConfiguration;
+    return getConfiguration(DEFAULT_CONFIGURATION);
   }
 
   /** Remove the configuration. */
   static void removeConfiguration(ConfigurationBuilder.ConfigOptions configOptions) {
-    if (configurationMap.containsKey(configOptions)) {
-      synchronized (ConfigurationBuilder.class) {
-        if (configurationMap.containsKey(configOptions)) {
-          (new ConfigurationBuilder())
-              .releaseConfigInstance(configurationMap.remove(configOptions));
-          if (configOptions.equals(ConfigurationBuilder.ConfigOptions.getDefault())) {
-            defaultConfiguration = 0;
-          }
-        }
+    ConfigurationKey key = new ConfigurationKey(configOptions);
+    synchronized (ConfigurationBuilder.class) {
+      Long configId = configurationMap.remove(key);
+      if (configId != null) {
+        new ConfigurationBuilder().releaseConfigInstance(configId);
       }
+    }
+  }
+
+  private static final class ConfigurationKey {
+    private final boolean optimize;
+    private final boolean targetCPU;
+
+    private ConfigurationKey(ConfigurationBuilder.ConfigOptions options) {
+      this(options.isOptimize(), options.isTargetCPU());
+    }
+
+    private ConfigurationKey(boolean optimize, boolean targetCPU) {
+      this.optimize = optimize;
+      this.targetCPU = targetCPU;
+    }
+
+    @Override
+    public int hashCode() {
+      return 31 * Boolean.hashCode(optimize) + Boolean.hashCode(targetCPU);
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+      if (!(obj instanceof ConfigurationKey)) {
+        return false;
+      }
+      ConfigurationKey other = (ConfigurationKey) obj;
+      return optimize == other.optimize && targetCPU == other.targetCPU;
     }
   }
 }

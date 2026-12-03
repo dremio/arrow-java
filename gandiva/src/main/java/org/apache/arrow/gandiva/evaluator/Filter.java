@@ -79,7 +79,12 @@ public class Filter {
   public static Filter make(
       Schema schema, Condition condition, ConfigurationBuilder.ConfigOptions configOptions)
       throws GandivaException {
-    return make(schema, condition, JniLoader.getConfiguration(configOptions));
+    return makeInternal(
+        schema,
+        condition,
+        JniLoader.getConfiguration(configOptions),
+        false,
+        configOptions.isCacheEnabled());
   }
 
   /**
@@ -114,7 +119,7 @@ public class Filter {
    */
   public static Filter make(Schema schema, Condition condition, long configurationId)
       throws GandivaException {
-    return makeInternal(schema, condition, configurationId, false);
+    return makeInternal(schema, condition, configurationId, false, true);
   }
 
   /** Constructs an evaluator from cached object code, without compiling on a miss. */
@@ -122,11 +127,15 @@ public class Filter {
       Schema schema, Condition condition, ConfigurationBuilder.ConfigOptions options)
       throws GandivaException {
     return Optional.ofNullable(
-        makeInternal(schema, condition, JniLoader.getConfiguration(options), true));
+        makeInternal(schema, condition, JniLoader.getConfiguration(options), true, true));
   }
 
   private static Filter makeInternal(
-      Schema schema, Condition condition, long configurationId, boolean cacheOnly)
+      Schema schema,
+      Condition condition,
+      long configurationId,
+      boolean cacheOnly,
+      boolean cacheEnabled)
       throws GandivaException {
     // Invoke the JNI layer to create the LLVM module representing the filter.
     GandivaTypes.Condition conditionBuf = condition.toProtobuf();
@@ -137,10 +146,14 @@ public class Filter {
     // No lock here, deliberately -- see the equivalent comment in Projector.make(). The
     // duplicate-LLVM-symbol race from GH-601 is fixed in Gandiva's native Filter::Make(), so this
     // no longer needs to be serialized.
-    long moduleId =
-        cacheOnly
-            ? wrapper.buildFilterFromCache(schemaBytes, conditionBytes, configurationId)
-            : wrapper.buildFilter(schemaBytes, conditionBytes, configurationId);
+    long moduleId;
+    if (cacheOnly) {
+      moduleId = wrapper.buildFilterFromCache(schemaBytes, conditionBytes, configurationId);
+    } else if (cacheEnabled) {
+      moduleId = wrapper.buildFilter(schemaBytes, conditionBytes, configurationId);
+    } else {
+      moduleId = wrapper.buildFilterUncached(schemaBytes, conditionBytes, configurationId);
+    }
     if (cacheOnly && moduleId == 0) {
       return null;
     }

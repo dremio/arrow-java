@@ -33,6 +33,7 @@ public class ConfigurationBuilder {
   public static class ConfigOptions {
     private boolean optimize = true;
     private boolean targetCPU = true;
+    private boolean cacheEnabled = true;
 
     public static ConfigOptions getDefault() {
       return new ConfigOptions();
@@ -48,6 +49,30 @@ public class ConfigurationBuilder {
     public ConfigOptions withTargetCPU(boolean targetCPU) {
       this.targetCPU = targetCPU;
       return this;
+    }
+
+    /**
+     * Controls whether evaluator builds may read or write Gandiva's compiled-code cache. Cache-only
+     * lookups are controlled separately by {@code tryMakeFromCache()}.
+     *
+     * @param cacheEnabled true to use the compiled-code cache when building evaluators
+     * @return this configuration
+     */
+    public ConfigOptions withCacheEnabled(boolean cacheEnabled) {
+      this.cacheEnabled = cacheEnabled;
+      return this;
+    }
+
+    boolean isCacheEnabled() {
+      return cacheEnabled;
+    }
+
+    boolean isOptimize() {
+      return optimize;
+    }
+
+    boolean isTargetCPU() {
+      return targetCPU;
     }
 
     @Override

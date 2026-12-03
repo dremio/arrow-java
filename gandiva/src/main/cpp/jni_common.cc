@@ -601,9 +601,12 @@ void releaseProjectorInput(jbyteArray schema_arr, jbyte* schema_bytes,
   env->ReleaseByteArrayElements(exprs_arr, exprs_bytes, JNI_ABORT);
 }
 
-static jlong BuildProjector(JNIEnv* env, jbyteArray schema_arr, jbyteArray exprs_arr,
-                            jint selection_vector_type, jlong configuration_id,
-                            bool cache_only) {
+enum class EvaluatorBuildMode { kUseCache, kCacheOnly, kUncached };
+
+static jlong BuildProjector(JNIEnv* env, jbyteArray schema_arr,
+                            jbyteArray exprs_arr, jint selection_vector_type,
+                            jlong configuration_id,
+                            EvaluatorBuildMode build_mode) {
   jlong module_id = 0LL;
   std::shared_ptr<Projector> projector;
   std::shared_ptr<ProjectorHolder> holder;
@@ -677,10 +680,20 @@ static jlong BuildProjector(JNIEnv* env, jbyteArray schema_arr, jbyteArray exprs
       break;
   }
   // good to invoke the evaluator now
-  status =
-      cache_only
-          ? Projector::TryMakeFromCache(schema_ptr, expr_vector, mode, config, &projector)
-          : Projector::Make(schema_ptr, expr_vector, mode, config, &projector);
+  switch (build_mode) {
+    case EvaluatorBuildMode::kCacheOnly:
+      status = Projector::TryMakeFromCache(schema_ptr, expr_vector, mode,
+                                           config, &projector);
+      break;
+    case EvaluatorBuildMode::kUncached:
+      status = Projector::MakeUncached(schema_ptr, expr_vector, mode, config,
+                                       &projector);
+      break;
+    case EvaluatorBuildMode::kUseCache:
+      status =
+          Projector::Make(schema_ptr, expr_vector, mode, config, &projector);
+      break;
+  }
 
   if (!status.ok()) {
     ss << "Failed to make LLVM module due to " << status.message() << "\n";
@@ -709,7 +722,7 @@ JNIEXPORT jlong JNICALL Java_org_apache_arrow_gandiva_evaluator_JniWrapper_build
     JNIEnv* env, jobject obj, jbyteArray schema_arr, jbyteArray exprs_arr,
     jint selection_vector_type, jlong configuration_id) {
   return BuildProjector(env, schema_arr, exprs_arr, selection_vector_type,
-                        configuration_id, false);
+                        configuration_id, EvaluatorBuildMode::kUseCache);
 }
 
 JNIEXPORT jlong JNICALL
@@ -717,7 +730,15 @@ Java_org_apache_arrow_gandiva_evaluator_JniWrapper_buildProjectorFromCache(
     JNIEnv* env, jobject obj, jbyteArray schema_arr, jbyteArray exprs_arr,
     jint selection_vector_type, jlong configuration_id) {
   return BuildProjector(env, schema_arr, exprs_arr, selection_vector_type,
-                        configuration_id, true);
+                        configuration_id, EvaluatorBuildMode::kCacheOnly);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_apache_arrow_gandiva_evaluator_JniWrapper_buildProjectorUncached(
+    JNIEnv* env, jobject obj, jbyteArray schema_arr, jbyteArray exprs_arr,
+    jint selection_vector_type, jlong configuration_id) {
+  return BuildProjector(env, schema_arr, exprs_arr, selection_vector_type,
+                        configuration_id, EvaluatorBuildMode::kUncached);
 }
 
 ///
@@ -925,8 +946,9 @@ void releaseFilterInput(jbyteArray schema_arr, jbyte* schema_bytes,
   env->ReleaseByteArrayElements(condition_arr, condition_bytes, JNI_ABORT);
 }
 
-static jlong BuildFilter(JNIEnv* env, jbyteArray schema_arr, jbyteArray condition_arr,
-                         jlong configuration_id, bool cache_only) {
+static jlong BuildFilter(JNIEnv* env, jbyteArray schema_arr,
+                         jbyteArray condition_arr, jlong configuration_id,
+                         EvaluatorBuildMode build_mode) {
   jlong module_id = 0LL;
   std::shared_ptr<Filter> filter;
   std::shared_ptr<FilterHolder> holder;
@@ -981,9 +1003,18 @@ static jlong BuildFilter(JNIEnv* env, jbyteArray schema_arr, jbyteArray conditio
   }
 
   // good to invoke the filter builder now
-  status = cache_only
-               ? Filter::TryMakeFromCache(schema_ptr, condition_ptr, config, &filter)
-               : Filter::Make(schema_ptr, condition_ptr, config, &filter);
+  switch (build_mode) {
+    case EvaluatorBuildMode::kCacheOnly:
+      status =
+          Filter::TryMakeFromCache(schema_ptr, condition_ptr, config, &filter);
+      break;
+    case EvaluatorBuildMode::kUncached:
+      status = Filter::MakeUncached(schema_ptr, condition_ptr, config, &filter);
+      break;
+    case EvaluatorBuildMode::kUseCache:
+      status = Filter::Make(schema_ptr, condition_ptr, config, &filter);
+      break;
+  }
   if (!status.ok()) {
     ss << "Failed to make LLVM module due to " << status.message() << "\n";
     releaseFilterInput(schema_arr, schema_bytes, condition_arr, condition_bytes, env);
@@ -1009,14 +1040,24 @@ err_out:
 JNIEXPORT jlong JNICALL Java_org_apache_arrow_gandiva_evaluator_JniWrapper_buildFilter(
     JNIEnv* env, jobject obj, jbyteArray schema_arr, jbyteArray condition_arr,
     jlong configuration_id) {
-  return BuildFilter(env, schema_arr, condition_arr, configuration_id, false);
+  return BuildFilter(env, schema_arr, condition_arr, configuration_id,
+                     EvaluatorBuildMode::kUseCache);
 }
 
 JNIEXPORT jlong JNICALL
 Java_org_apache_arrow_gandiva_evaluator_JniWrapper_buildFilterFromCache(
     JNIEnv* env, jobject obj, jbyteArray schema_arr, jbyteArray condition_arr,
     jlong configuration_id) {
-  return BuildFilter(env, schema_arr, condition_arr, configuration_id, true);
+  return BuildFilter(env, schema_arr, condition_arr, configuration_id,
+                     EvaluatorBuildMode::kCacheOnly);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_apache_arrow_gandiva_evaluator_JniWrapper_buildFilterUncached(
+    JNIEnv* env, jobject obj, jbyteArray schema_arr, jbyteArray condition_arr,
+    jlong configuration_id) {
+  return BuildFilter(env, schema_arr, condition_arr, configuration_id,
+                     EvaluatorBuildMode::kUncached);
 }
 
 JNIEXPORT jint JNICALL Java_org_apache_arrow_gandiva_evaluator_JniWrapper_evaluateFilter(

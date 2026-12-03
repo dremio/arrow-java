@@ -63,4 +63,25 @@ public class TestJniLoader {
     assertNotEquals(
         configId, JniLoader.getConfiguration(ConfigurationBuilder.ConfigOptions.getDefault()));
   }
+
+  @Test
+  public void testCacheOptionDoesNotChangeCompilerConfigurationIdentity() throws Exception {
+    ConfigurationBuilder.ConfigOptions cachedOptions =
+        new ConfigurationBuilder.ConfigOptions().withTargetCPU(false);
+    long configurationId = JniLoader.getConfiguration(cachedOptions);
+
+    cachedOptions.withCacheEnabled(false);
+    assertEquals(configurationId, JniLoader.getConfiguration(cachedOptions));
+    ConfigurationBuilder.ConfigOptions compilerOptions =
+        new ConfigurationBuilder.ConfigOptions().withTargetCPU(false);
+    assertEquals(compilerOptions, cachedOptions);
+    assertEquals(compilerOptions.hashCode(), cachedOptions.hashCode());
+
+    cachedOptions.withOptimize(false);
+    long changedConfigurationId = JniLoader.getConfiguration(cachedOptions);
+    assertNotEquals(configurationId, changedConfigurationId);
+    assertEquals(
+        configurationId,
+        JniLoader.getConfiguration(new ConfigurationBuilder.ConfigOptions().withTargetCPU(false)));
+  }
 }
